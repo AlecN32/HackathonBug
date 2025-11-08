@@ -1,0 +1,107 @@
+BUG 1: Tasks Not Appearing After Adding
+Problem: You'd add a task, the counter would increase, but no task appeared in the list.
+
+Root Cause: The loadTasks() function had a setTimeout hack from 2015:
+
+javascript
+// BROKEN - Async loading without proper callback
+setTimeout(() => {
+    tasks = JSON.parse(storedTasks);
+}, 0);
+This meant tasks were loaded ASYNCHRONOUSLY but renderTasks() was called SYNCHRONOUSLY immediately after. So renderTasks() would run with empty tasks array, then later the timeout would populate the tasks (but no re-render).
+
+Fix: Remove the setTimeout - load tasks synchronously:
+
+javascript
+// FIXED - Synchronous loading
+if (storedTasks) {
+    tasks = JSON.parse(storedTasks);
+}
+BUG 2: Filter Buttons Not Working
+Problem: Clicking "Active"/"Completed" filters highlighted buttons but showed all tasks.
+
+Root Cause 1: Event delegation issues. The original code used:
+
+javascript
+// BROKEN - Problematic event delegation
+document.querySelector('.filter-buttons').addEventListener('click', handleFilterClick);
+But the event handler checked for .filter-btn class, which could have bubbling issues.
+
+Root Cause 2: The setFilter() function had this comment:
+
+javascript
+// DO NOT TOUCH: re-render disabled by design
+// renderTasks();
+So filters would change but the UI wouldn't update!
+
+Fix 1: Bind events directly to each filter button:
+
+javascript
+// FIXED - Direct event binding
+filterBtns.forEach(btn => {
+    btn.addEventListener('click', handleFilterClick);
+});
+Fix 2: Re-enable the render call in setFilter():
+
+javascript
+// FIXED - Actually render after filter change
+renderTasks();
+BUG 3: Tasks Randomly Disappearing on Refresh
+Problem: Tasks would vanish on page reload but counter showed correct count.
+
+Root Cause: The setTimeout hack in loadTasks() combined with race conditions. Sometimes the timeout would execute after rendering, sometimes before. Very inconsistent.
+
+Root Cause 2: The task ID parsing was using parseFloat() which could cause issues with large numbers:
+
+javascript
+// BROKEN - Using parseFloat for IDs
+const taskId = parseFloat(e.target.dataset.id);
+Fix: Consistent synchronous loading + proper ID parsing:
+
+javascript
+// FIXED - Synchronous and reliable
+function loadTasks() {
+    // ... synchronous parsing
+}
+
+// FIXED - Proper ID handling
+const taskId = Number(e.target.dataset.id);
+BUG 4: Filter Logic Actually Broken
+Problem: Even if rendering worked, the filtering logic itself was questionable.
+
+Root Cause: The getFilteredTasks() function was correct, but the empty state logic in renderEmptyState() was confusing the actual filtering.
+
+Fix: Improved empty state logic to distinguish between "no tasks at all" vs "no tasks matching filter":
+
+javascript
+// FIXED - Better empty state messaging
+default:
+    if (tasks.length === 0) {
+        message = '📋 No tasks yet';
+        subtitle = 'Add a task above to get started.';
+    } else {
+        message = '🎯 No tasks match this filter';
+        subtitle = 'Try a different filter to see your tasks.';
+    }
+BUG 5: Event Handler Data Type Issues
+Problem: Task interactions (checking, deleting) sometimes didn't work.
+
+Root Cause: Using parseFloat() on dataset values and comparing numbers with mixed types:
+
+javascript
+// BROKEN - Type comparison issues
+tasks.filter(task => task.id !== taskId); // Could be string vs number
+Fix: Consistent number conversion and comparison:
+
+javascript
+// FIXED - Proper type handling
+const taskId = Number(e.target.dataset.id);
+tasks.filter(task => task.id !== taskId); // Both numbers now
+
+Summary of Key Fixes:
+Removed setTimeout hack - Made loading synchronous and predictable
+Fixed event binding - Direct listeners instead of problematic delegation
+Re-enabled filter rendering - Actually update UI when filters change
+Improved data type handling - Consistent number parsing and comparison
+Better empty states - Clear messaging about why no tasks are shown
+The core issues were all around timing (async vs sync operations) and data consistency (proper type handling). 
